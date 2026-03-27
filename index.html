@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<title>Road Traffic Accident Reporting Portal</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.css"/>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.Default.css"/>
+
+<style>
+
+body{
+font-family:Arial;
+margin:20px;
+background:#f5f7fa;
+}
+
+#dashboard{
+background:white;
+padding:15px;
+border-radius:8px;
+margin-bottom:20px;
+}
+
+#map{
+height:600px;
+border-radius:8px;
+}
+
+input{
+padding:6px;
+margin-bottom:8px;
+width:220px;
+}
+
+button{
+padding:8px 12px;
+margin-right:10px;
+margin-top:5px;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<h1>Road Traffic Accident Reporting Portal</h1>
+
+<div id="dashboard">
+
+<h3>Accident Statistics</h3>
+
+<p>Total Accidents: <span id="total">Loading...</span></p>
+<p>Accidents Today: <span id="today">Loading...</span></p>
+<p>Latest Report: <span id="latest">Loading...</span></p>
+
+<label>Filter by Date:</label>
+<input type="date" id="dateFilter">
+<button onclick="applyFilter()">Apply Filter</button>
+
+<button onclick="downloadCSV()">Download CSV</button>
+
+</div>
+
+<h3>Report Accident</h3>
+
+<label>Name</label><br>
+<input type="text" id="name"><br>
+
+<label>Phone</label><br>
+<input type="text" id="phone"><br>
+
+<label>Location Description</label><br>
+<input type="text" id="location"><br>
+
+<button onclick="reportGPS()">Use GPS</button>
+
+<p>Click map to select accident location</p>
+
+<div id="map"></div>
+
+<br>
+
+<button onclick="submitReport()">Submit Accident Report</button>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster/dist/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+
+<script>
+
+var map = L.map('map').setView([21.2514,81.6296],13);
+
+L.tileLayer(
+'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+{ attribution:'© OpenStreetMap' }
+).addTo(map);
+
+var markers = L.markerClusterGroup();
+var heatPoints=[];
+
+var selectedLat=null;
+var selectedLng=null;
+var tempMarker=null;
+
+
+function loadAccidents(){
+
+markers.clearLayers();
+heatPoints=[];
+
+fetch("/accidents")
+.then(r=>r.json())
+.then(data=>{
+
+data.forEach(function(a){
+
+markers.addLayer(
+L.marker([a.latitude,a.longitude])
+.bindPopup(
+"<b>"+a.location+"</b><br>"+
+a.datetime
+)
+);
+
+heatPoints.push([a.latitude,a.longitude,0.5]);
+
+});
+
+map.addLayer(markers);
+
+L.heatLayer(heatPoints,{radius:25}).addTo(map);
+
+});
+
+}
+
+loadAccidents();
+
+
+fetch("/stats")
+.then(r=>r.json())
+.then(d=>{
+
+document.getElementById("total").innerText=d.total_accidents;
+document.getElementById("today").innerText=d.today_accidents;
+
+if(d.latest_report.name){
+
+document.getElementById("latest").innerText=
+d.latest_report.name+" at "+d.latest_report.location;
+
+}
+
+});
+
+
+map.on('click',function(e){
+
+selectedLat=e.latlng.lat;
+selectedLng=e.latlng.lng;
+
+if(tempMarker){
+map.removeLayer(tempMarker);
+}
+
+tempMarker=L.marker([selectedLat,selectedLng]).addTo(map);
+
+});
+
+
+function submitReport(){
+
+if(selectedLat==null){
+alert("Select accident location on map");
+return;
+}
+
+var name=document.getElementById("name").value;
+var phone=document.getElementById("phone").value;
+var location=document.getElementById("location").value;
+
+var datetime=new Date().toISOString();
+
+fetch("/report",{
+
+method:"POST",
+
+headers:{"Content-Type":"application/json"},
+
+body:JSON.stringify({
+name:name,
+phone:phone,
+location:location,
+datetime:datetime,
+latitude:selectedLat,
+longitude:selectedLng
+})
+
+})
+.then(r=>r.json())
+.then(data=>{
+
+alert("Report submitted");
+loadAccidents();
+
+});
+
+}
+
+
+function reportGPS(){
+
+navigator.geolocation.getCurrentPosition(function(pos){
+
+selectedLat=pos.coords.latitude;
+selectedLng=pos.coords.longitude;
+
+map.setView([selectedLat,selectedLng],15);
+
+if(tempMarker){
+map.removeLayer(tempMarker);
+}
+
+tempMarker=L.marker([selectedLat,selectedLng]).addTo(map);
+
+});
+
+}
+
+
+function applyFilter(){
+
+var date=document.getElementById("dateFilter").value;
+
+fetch("/filter?date="+date)
+.then(r=>r.json())
+.then(data=>{
+
+markers.clearLayers();
+
+data.forEach(function(a){
+
+markers.addLayer(
+L.marker([a.latitude,a.longitude])
+.bindPopup(a.location)
+);
+
+});
+
+});
+
+}
+
+
+function downloadCSV(){
+window.open("/export");
+}
+
+</script>
+
+</body>
+</html>
